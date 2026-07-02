@@ -1,0 +1,65 @@
+name: petclinic-ci
+
+# Triggered manually or on pull requests targeting main.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+# id-token: write is required for OIDC authentication against the JFrog Platform.
+# No JFrog credentials are stored in GitHub - the workflow exchanges GitHub's
+# OIDC token for a short-lived JFrog access token at runtime.
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  JF_URL: https://trialdu0lgf.jfrog.io
+  # Build-info coordinates - must match the Xray watch and the CI user's
+  # build permission (petclinic-ci/**).
+  JFROG_CLI_BUILD_NAME: petclinic-ci
+  JFROG_CLI_BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  build-scan-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          # Deliberately no dependency cache: every run resolves the full
+          # dependency tree through Artifactory, which keeps the remote-repo
+          # cache and Xray indexing exercised end to end.
+
+      - name: Set up JFrog CLI (OIDC)
+        uses: jfrog/setup-jfrog-cli@v4
+        with:
+          oidc-provider-name: github-actions-petclinic
+
+      - name: Configure Maven to resolve and deploy via Artifactory
+        run: |
+          jf mvn-config \
+            --repo-resolve-releases petclinic-maven-virtual \
+            --repo-resolve-snapshots petclinic-maven-virtual \
+            --repo-deploy-releases petclinic-libs-release-local \
+            --repo-deploy-snapshots petclinic-libs-release-local
+
+      - name: Build, test and publish artifact to Artifactory
+        run: jf mvn clean deploy -B
+
+      - name: Publish build info
+        run: |
+          jf rt build-collect-env
+          jf rt build-add-git
+          jf rt build-publish
+
+      - name: Xray scan of the published build
+        # --fail=false: surface results without failing the build, per the
+        # informational security policy attached to petclinic-watch.
+        run: jf build-scan --vuln --fail=false

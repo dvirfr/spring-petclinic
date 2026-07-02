@@ -1,4 +1,45 @@
-# Spring PetClinic Sample Application [![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml)[![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml)
+# Spring PetClinic Sample Application [![petclinic-ci](https://github.com/dvirfr/spring-petclinic/actions/workflows/ci.yml/badge.svg)](https://github.com/dvirfr/spring-petclinic/actions/workflows/ci.yml)
+
+## CI pipeline integrated with JFrog (home assignment)
+
+This fork adds a GitHub Actions pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) that is fully integrated with a JFrog Platform trial instance (`trialdu0lgf.jfrog.io`):
+
+1. **Checkout** – standard `actions/checkout`.
+2. **Dependency resolution through JFrog** – `jf mvn-config` points Maven at the
+   `petclinic-maven-virtual` repository, which aggregates
+   `petclinic-libs-release-local` (our artifacts) and `petclinic-maven-remote`
+   (a caching proxy of Maven Central). No dependency is fetched from a public
+   registry directly; the dependency cache is intentionally disabled so every
+   run exercises resolution through Artifactory.
+3. **Xray scan** – both repositories are indexed by Xray, and a watch
+   (`petclinic-watch`) with an informational security policy covers the local
+   repository and the `petclinic-ci` build. After publishing, `jf build-scan`
+   scans the build and prints the vulnerability report in the job log (it does
+   not fail the build, by design).
+4. **Publish** – `jf mvn clean deploy` uploads the Spring Boot JAR to
+   `petclinic-libs-release-local`, and `jf rt build-publish` attaches full
+   build-info (modules, dependencies, environment, git metadata), so the build
+   is traceable and scannable in the JFrog UI.
+
+### Authentication (no stored secrets)
+
+The workflow authenticates with **OIDC**: JFrog's `setup-jfrog-cli` action
+exchanges the GitHub Actions OIDC token for a short-lived JFrog access token
+at runtime. The trust is configured on the JFrog side as an OIDC integration
+(`github-actions-petclinic`) with an identity mapping that only accepts tokens
+whose `repository` claim is `dvirfr/spring-petclinic`, and maps them to a
+dedicated non-admin CI user (`github-actions-petclinic-ci`). That user's
+permissions are scoped by a permission target to the two petclinic
+repositories and the `petclinic-ci` build - no admin access, no long-lived
+tokens, nothing stored in GitHub secrets.
+
+### Triggering
+
+The pipeline runs on `workflow_dispatch` (manual) and on pull requests
+targeting `main`.
+
+---
+
 
 [![Open in Gitpod](https://gitpod.io/button/open-in-gitpod.svg)](https://gitpod.io/#https://github.com/spring-projects/spring-petclinic) [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=7517918)
 
